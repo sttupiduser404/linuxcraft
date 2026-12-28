@@ -27,6 +27,7 @@ add_library(linuxcraft_core STATIC
   src/core/VersionCatalog.cpp src/core/VersionCatalog.h
   src/core/JavaRuntime.cpp src/core/JavaRuntime.h
   src/core/Addons.cpp src/core/Addons.h
+  src/core/LanBeacon.cpp src/core/LanBeacon.h
   src/core/Players.cpp src/core/Players.h
   src/core/Installer.cpp src/core/Installer.h
   src/core/ServerProcess.cpp src/core/ServerProcess.h

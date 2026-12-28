@@ -127,7 +127,7 @@ void UiTest::fullPath()
     shot(&w, "4-table");
     find<QPushButton>(settings, QString::fromUtf8("Основные"))->click();
 
-    page->tabs()->setCurrentIndex(2);
+    page->tabs()->setCurrentIndex(4);
     shot(&w, "5-share-unlinked");
 
     // запуск
@@ -152,7 +152,7 @@ void UiTest::fullPath()
     again.show();
     page = again.current();
     QVERIFY(page);
-    page->tabs()->setCurrentIndex(2);
+    page->tabs()->setCurrentIndex(4);
     find<QPushButton>(page, QString::fromUtf8("Запустить"))->click();
     QTRY_COMPARE_WITH_TIMEOUT(again.playit()->state(), Playit::State::Online, 10000);
     shot(&again, "7-share-online");

@@ -13,6 +13,7 @@ A Linux app that runs a Minecraft Java Edition server. You pick a version, and i
 - **Changes the game version.** The world stays, and a copy goes to the `backups` folder first.
 - **Manages players:** admins, whitelist, kicks and bans.
 - **Edits `server.properties`** with plain fields, plus a table with every setting. Comments and unknown settings are kept.
+- **Shows up in the local server list.** A running server appears in Multiplayer for everyone on your home network.
 - **Opens the server to friends** through [playit.gg](https://playit.gg), with no port forwarding or router setup.
 - **Finds the right Java.** If your system does not have it, Eclipse Temurin is downloaded to the app's own folder. System Java is left alone.
 - **Speaks English and Russian.** Switch the language at the bottom left.

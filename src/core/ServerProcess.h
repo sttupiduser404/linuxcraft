@@ -1,5 +1,6 @@
 #pragma once
 #include "JavaRuntime.h"
+#include "LanBeacon.h"
 #include "ServerStore.h"
 #include <QProcess>
 #include <QStringDecoder>
@@ -43,6 +44,7 @@ private:
     QStringDecoder m_decoder{QStringDecoder::Utf8};
     QString m_buffer;
     QTimer m_stopTimer;
+    LanBeacon m_beacon;
     ServerInfo m_server;
     State m_state = State::Stopped;
     QStringList m_players;

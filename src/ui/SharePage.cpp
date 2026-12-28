@@ -167,6 +167,6 @@ void SharePage::refresh()
 
     const QString lan = lanAddress();
     const QString port = m_port == 25565 ? QString() : ":" + QString::number(m_port);
-    m_local->setText(tr("С этого компьютера: localhost%1").arg(port)
-                     + (lan.isEmpty() ? QString() : tr("\nИз домашней сети: %1%2").arg(lan, port)));
+    m_local->setText(tr("Ты и друзья в домашней сети: сервер сам появится в списке «Сетевая игра».\nЕсли не появился, добавь по адресу: localhost%1").arg(port)
+                     + (lan.isEmpty() ? QString() : tr("\nАдрес для домашней сети: %1%2").arg(lan, port)));
 }

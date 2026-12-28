@@ -60,6 +60,7 @@ private slots:
     void addonFileNames();
     void addonsInstallUpdateRemove();
     void playersFromFiles();
+    void lanBeacon();
     void versionLists();
     void install_data();
     void install();
@@ -387,6 +388,39 @@ void CoreTest::playersFromFiles()
     QVERIFY(Players::validName(".Bedrock_1"));
     for (const char *bad : {"", "a b", "a\nstop", "@a", "abcdefghijklmnopqr"})
         QVERIFY(!Players::validName(bad));
+}
+
+// Игра слушает 224.0.2.60:4445 и ждёт строку вида [MOTD]...[/MOTD][AD]порт[/AD].
+void CoreTest::lanBeacon()
+{
+    QCOMPARE(LanBeacon::message("Test\nworld", 25566), "[MOTD]Test world[/MOTD][AD]25566[/AD]");
+    QCOMPARE(LanBeacon::message("a[/MOTD][AD]1[/AD]", 2), "[MOTD]a1[/MOTD][AD]2[/AD]");
+    QCOMPARE(LanBeacon::message("", 2), "[MOTD]Minecraft Server[/MOTD][AD]2[/AD]");
+
+    QUdpSocket game;
+    if (!game.bind(QHostAddress(QHostAddress::AnyIPv4), LanBeacon::kPort, QUdpSocket::ShareAddress | QUdpSocket::ReuseAddressHint)
+        || !game.joinMulticastGroup(LanBeacon::group()))
+        QSKIP("в этой системе нет multicast");
+    const ServerInfo s = makeServer("Lan");
+    ServerProcess p;
+    p.start(s);
+    QTRY_COMPARE(p.state(), ServerProcess::State::Running);
+    const QByteArray port = "[AD]" + QByteArray::number(p.port()) + "[/AD]";
+    auto heard = [&] {
+        QByteArray last;
+        while (game.hasPendingDatagrams()) {
+            last.resize(game.pendingDatagramSize());
+            game.readDatagram(last.data(), last.size());
+        }
+        return last;
+    };
+    QByteArray got; // QTRY_VERIFY вычисляет условие дважды, поэтому запоминаем услышанное
+    QTRY_VERIFY((got += heard()).contains(port));
+    p.stop();
+    QTRY_COMPARE(p.state(), ServerProcess::State::Stopped);
+    heard();
+    QTest::qWait(1800);
+    QVERIFY(heard().isEmpty()); // остановленный сервер из списка исчезает
 }
 
 void CoreTest::versionLists()

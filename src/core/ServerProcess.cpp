@@ -41,6 +41,10 @@ void ServerProcess::setState(State s)
     if (m_state == s)
         return;
     m_state = s;
+    if (s == State::Running)
+        m_beacon.start(Properties::load(m_server.propertiesPath()).value("motd", m_server.name), m_port);
+    else
+        m_beacon.stop();
     emit stateChanged(s);
 }
 
