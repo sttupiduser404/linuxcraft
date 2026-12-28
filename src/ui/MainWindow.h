@@ -16,6 +16,9 @@ public:
     ServerPage *current() const;
     void addServer(const ServerInfo &server, bool select);
 
+signals:
+    void languageChanged();
+
 protected:
     void closeEvent(QCloseEvent *e) override;
 
@@ -25,6 +28,8 @@ private:
     void giveTunnel(ServerPage *page);
     void releaseTunnel(ServerPage *page);
     void remove(ServerPage *page);
+    void changeVersion(ServerPage *page);
+    ServerPage *makePage(const ServerInfo &server);
     void refreshList();
     Playit *m_playit;
     VersionCatalog *m_catalog;

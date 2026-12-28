@@ -1,6 +1,8 @@
 #include "ServerStore.h"
+#include "Properties.h"
 #include <QDir>
 #include <QFile>
+#include <QJsonArray>
 #include <QJsonDocument>
 #include <QFileInfo>
 #include <QJsonObject>
@@ -19,6 +21,8 @@ QString coreId(Core c)
     case Core::Vanilla: return "vanilla";
     case Core::Paper: return "paper";
     case Core::Fabric: return "fabric";
+    case Core::Forge: return "forge";
+    case Core::NeoForge: return "neoforge";
     }
     return {};
 }
@@ -29,22 +33,45 @@ QString coreTitle(Core c)
     case Core::Vanilla: return "Vanilla";
     case Core::Paper: return "Paper";
     case Core::Fabric: return "Fabric";
+    case Core::Forge: return "Forge";
+    case Core::NeoForge: return "NeoForge";
     }
     return {};
 }
 
 std::optional<Core> coreFromId(const QString &id)
 {
-    for (Core c : {Core::Vanilla, Core::Paper, Core::Fabric})
+    for (Core c : kAllCores)
         if (coreId(c) == id)
             return c;
     return std::nullopt;
+}
+
+QString ServerInfo::addonsDir() const
+{
+    if (core == Core::Vanilla)
+        return {};
+    return dir + (core == Core::Paper ? "/plugins" : "/mods");
+}
+
+QStringList ServerInfo::worldDirs() const
+{
+    const QString level = Properties::load(propertiesPath()).value("level-name", "world");
+    QStringList out;
+    for (const char *suffix : {"", "_nether", "_the_end"}) {
+        const QString path = QDir::cleanPath(dir + "/" + level + suffix);
+        if (path.startsWith(dir + "/") && QFileInfo(path + (*suffix ? "" : "/level.dat")).exists())
+            out << path;
+    }
+    return out;
 }
 
 bool ServerInfo::save(QString *error) const
 {
     QJsonObject o{{"name", name}, {"core", coreId(core)}, {"version", version}, {"build", build},
                   {"java", javaMajor}, {"ramMb", ramMb}, {"share", share}};
+    if (!launch.isEmpty())
+        o["launch"] = QJsonArray::fromStringList(launch);
     if (pendingPvp)
         o["pendingPvp"] = *pendingPvp;
     QSaveFile f(dir + kMeta);
@@ -73,6 +100,8 @@ std::optional<ServerInfo> ServerInfo::load(const QString &dir)
     s.javaMajor = o["java"].toInt(21);
     s.ramMb = std::max(512, o["ramMb"].toInt(2048));
     s.share = o["share"].toBool(true);
+    for (const QJsonValue &v : o["launch"].toArray())
+        s.launch << v.toString();
     if (o.contains("pendingPvp"))
         s.pendingPvp = o["pendingPvp"].toBool();
     return s;

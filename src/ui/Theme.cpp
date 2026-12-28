@@ -14,6 +14,7 @@ QWidget { background: #1f1a16; color: #f1e9dc; }
 QLabel, QCheckBox { background: transparent; }
 QLabel[role="title"] { font-size: 22px; font-weight: 600; }
 QLabel[role="heading"] { font-size: 16px; font-weight: 600; }
+QLabel[role="strong"] { font-weight: 600; }
 QLabel[role="muted"] { color: #b3a590; }
 QLabel[role="warn"] { color: #f0b45a; }
 QLabel[role="address"] { font-size: 20px; font-weight: 600; color: #9ad05f; }
@@ -27,9 +28,11 @@ QListWidget::item { padding: 10px 12px; border-radius: 6px; margin: 1px 0; }
 QListWidget::item:hover { background: #332a22; }
 QListWidget::item:selected { background: #433629; color: #f1e9dc; }
 
+#card { background: #28211b; border: 1px solid #3a3028; border-radius: 8px; }
 QPushButton { background: #3a2f26; border: 1px solid #54453a; border-radius: 6px; padding: 7px 14px; }
 QPushButton:hover { background: #47392e; }
 QPushButton:pressed { background: #33291f; }
+QPushButton:checked { background: #4d3f31; border-color: #7fbf45; }
 QPushButton:focus { border-color: #9ad05f; }
 QPushButton:disabled { color: #837665; background: #2a231d; border-color: #3a3028; }
 QPushButton[kind="primary"] { background: #5d9632; border-color: #6dab3d; color: #ffffff; font-weight: 600; }

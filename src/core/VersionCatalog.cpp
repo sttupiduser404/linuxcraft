@@ -38,7 +38,86 @@ void VersionCatalog::manifest(std::function<void(const QString &)> done)
             if (item["type"].toString() == "release" && QVersionNumber::fromString(id) >= QVersionNumber(1, 8))
                 m_releases << id;
         }
-        done(m_releases.isEmpty() ? tr("Mojang прислал пустой список версий") : QString());
+        done(m_releases.isEmpty() ? tr("%1 прислал пустой список версий").arg("Mojang") : QString());
+    });
+}
+
+QStringList VersionCatalog::sortedDescending(QStringList versions)
+{
+    std::sort(versions.begin(), versions.end(), [](const QString &a, const QString &b) {
+        return QVersionNumber::fromString(a) > QVersionNumber::fromString(b);
+    });
+    return versions;
+}
+
+QString VersionCatalog::neoForgeGameVersion(const QString &neoforge)
+{
+    if (neoforge.contains("snapshot") || neoforge.contains("alpha") || neoforge.contains("craftmine"))
+        return {};
+    const QStringList p = neoforge.section('-', 0, 0).split('.');
+    bool ok = false;
+    const int major = p.value(0).toInt(&ok);
+    if (!ok || p.size() < 3 || major < 20)
+        return {};
+    if (major < 26)
+        return p[1] == "0" ? "1." + p[0] : QString("1.%1.%2").arg(p[0], p[1]);
+    if (p.size() < 4)
+        return {};
+    return p[2] == "0" ? p[0] + "." + p[1] : p[0] + "." + p[1] + "." + p[2];
+}
+
+// Для каждой версии игры: рекомендованная или самая новая сборка загрузчика.
+void VersionCatalog::forgeBuilds(Core core, std::function<void(const QHash<QString, QString> &, const QString &)> done)
+{
+    if (core == Core::NeoForge) {
+        m_http.getJson(QUrl(Endpoints::neoforge() + "/api/maven/versions/releases/net/neoforged/neoforge"),
+                       [done](const QJsonDocument &json, const QString &error) {
+            QHash<QString, QString> out;
+            auto rank = [](const QString &v) {
+                return std::pair(!v.contains('-'), QVersionNumber::fromString(v));
+            };
+            for (const QJsonValue &item : json["versions"].toArray()) {
+                const QString v = item.toString(), game = neoForgeGameVersion(v);
+                if (!game.isEmpty() && (!out.contains(game) || rank(v) > rank(out[game])))
+                    out[game] = v;
+            }
+            done(out, !error.isEmpty() ? error : out.isEmpty() ? tr("%1 прислал пустой список версий").arg("NeoForge") : QString());
+        });
+        return;
+    }
+    m_http.getJson(QUrl(Endpoints::forge() + "/net/minecraftforge/forge/promotions_slim.json"),
+                   [done](const QJsonDocument &json, const QString &error) {
+        QHash<QString, QString> out;
+        const QJsonObject promos = json["promos"].toObject();
+        for (auto it = promos.begin(); it != promos.end(); ++it) {
+            const QString game = it.key().section('-', 0, 0);
+            const bool recommended = it.key().endsWith("-recommended");
+            // До 1.12.2 установщик Forge работает по-другому, такие версии не предлагаем.
+            if (isRelease(game) && QVersionNumber::fromString(game) >= QVersionNumber(1, 12, 2)
+                && (recommended || !out.contains(game)))
+                out[game] = it.value().toString();
+        }
+        done(out, !error.isEmpty() ? error : out.isEmpty() ? tr("%1 прислал пустой список версий").arg("Forge") : QString());
+    });
+}
+
+void VersionCatalog::resolveForge(Core core, const QString &version, int java, ArtifactCallback done)
+{
+    forgeBuilds(core, [=, this](const QHash<QString, QString> &builds, const QString &error) {
+        const QString build = builds.value(version);
+        if (!error.isEmpty() || build.isEmpty())
+            return done({}, !error.isEmpty() ? error : tr("%1 не поддерживает %2").arg(coreTitle(core), version));
+        const QString full = core == Core::Forge ? version + "-" + build : build;
+        const QString url = core == Core::Forge
+            ? QString("%1/net/minecraftforge/forge/%2/forge-%2-installer.jar").arg(Endpoints::forgeMaven(), full)
+            : QString("%1/releases/net/neoforged/neoforge/%2/neoforge-%2-installer.jar").arg(Endpoints::neoforge(), full);
+        m_http.getText(QUrl(url + ".sha1"), [=](const QString &sha1, const QString &error) {
+            static const QRegularExpression hex("^[0-9a-fA-F]{40}$");
+            const QString sum = sha1.section(' ', 0, 0);
+            if (!error.isEmpty() || !hex.match(sum).hasMatch())
+                return done({}, !error.isEmpty() ? error : tr("Нет контрольной суммы для %1 %2").arg(coreTitle(core), build));
+            done({QUrl(url), {QCryptographicHash::Sha1, sum}, build, java}, {});
+        });
     });
 }
 
@@ -46,6 +125,13 @@ void VersionCatalog::versions(Core core, VersionsCallback done)
 {
     if (core == Core::Vanilla)
         return manifest([this, done](const QString &e) { done(m_releases, e); });
+
+    if (core == Core::Forge || core == Core::NeoForge) {
+        forgeBuilds(core, [done](const QHash<QString, QString> &builds, const QString &error) {
+            done(sortedDescending(builds.keys()), error);
+        });
+        return;
+    }
 
     if (core == Core::Paper) {
         m_http.getJson(QUrl(Endpoints::paper() + "/v3/projects/paper"),
@@ -56,10 +142,7 @@ void VersionCatalog::versions(Core core, VersionsCallback done)
                 for (const QJsonValue &v : group.toArray())
                     if (isRelease(v.toString()))
                         out << v.toString();
-            std::sort(out.begin(), out.end(), [](const QString &a, const QString &b) {
-                return QVersionNumber::fromString(a) > QVersionNumber::fromString(b);
-            });
-            done(out, !error.isEmpty() ? error : out.isEmpty() ? tr("PaperMC прислал пустой список версий") : QString());
+            done(sortedDescending(out), !error.isEmpty() ? error : out.isEmpty() ? tr("%1 прислал пустой список версий").arg("PaperMC") : QString());
         });
         return;
     }
@@ -70,7 +153,7 @@ void VersionCatalog::versions(Core core, VersionsCallback done)
         for (const QJsonValue &v : json.array())
             if (v["stable"].toBool() && isRelease(v["version"].toString()))
                 out << v["version"].toString();
-        done(out, !error.isEmpty() ? error : out.isEmpty() ? tr("Fabric прислал пустой список версий") : QString());
+        done(out, !error.isEmpty() ? error : out.isEmpty() ? tr("%1 прислал пустой список версий").arg("Fabric") : QString());
     });
 }
 
@@ -99,6 +182,8 @@ void VersionCatalog::resolve(Core core, const QString &version, ArtifactCallback
             return resolvePaper(version, java, done);
         if (core == Core::Fabric)
             return resolveFabric(version, java, done);
+        if (core == Core::Forge || core == Core::NeoForge)
+            return resolveForge(core, version, java, done);
         if (!error.isEmpty())
             return done({}, error);
 
@@ -157,7 +242,7 @@ void VersionCatalog::resolveFabric(const QString &version, int java, ArtifactCal
                    [=, this](const QJsonDocument &json, const QString &error) {
         const QString loader = pick(json.array(), true);
         if (!error.isEmpty() || loader.isEmpty())
-            return done({}, !error.isEmpty() ? error : tr("Fabric не поддерживает %1").arg(version));
+            return done({}, !error.isEmpty() ? error : tr("%1 не поддерживает %2").arg("Fabric", version));
         m_http.getJson(QUrl(Endpoints::fabric() + "/v2/versions/installer"),
                        [=](const QJsonDocument &json, const QString &error) {
             const QString installer = pick(json.array(), false);

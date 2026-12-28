@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(linuxcraft VERSION 0.1.0 LANGUAGES CXX)
+project(linuxcraft VERSION 0.2.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -26,6 +26,8 @@ add_library(linuxcraft_core STATIC
   src/core/ServerStore.cpp src/core/ServerStore.h
   src/core/VersionCatalog.cpp src/core/VersionCatalog.h
   src/core/JavaRuntime.cpp src/core/JavaRuntime.h
+  src/core/Addons.cpp src/core/Addons.h
+  src/core/Players.cpp src/core/Players.h
   src/core/Installer.cpp src/core/Installer.h
   src/core/ServerProcess.cpp src/core/ServerProcess.h
   src/core/Playit.cpp src/core/Playit.h)
@@ -39,6 +41,10 @@ add_library(linuxcraft_ui STATIC
   src/ui/MainWindow.cpp src/ui/MainWindow.h
   src/ui/ServerPage.cpp src/ui/ServerPage.h
   src/ui/SettingsPage.cpp src/ui/SettingsPage.h
+  src/ui/AddonsPage.cpp src/ui/AddonsPage.h
+  src/ui/PlayersPage.cpp src/ui/PlayersPage.h
+  src/ui/VersionDialog.cpp src/ui/VersionDialog.h
+  src/ui/Language.cpp src/ui/Language.h
   src/ui/SharePage.cpp src/ui/SharePage.h
   src/ui/CreateDialog.cpp src/ui/CreateDialog.h
   src/ui/LoginWindow.cpp src/ui/LoginWindow.h
@@ -64,6 +70,8 @@ qt_add_resources(linuxcraft_ui icons PREFIX "/" BASE packaging/icons FILES
 qt_add_resources(linuxcraft_ui widgets PREFIX "/ui" BASE packaging/ui FILES
   packaging/ui/check.png packaging/ui/check@2x.png packaging/ui/dash.png packaging/ui/dash@2x.png
   packaging/ui/up.png packaging/ui/up@2x.png packaging/ui/down.png packaging/ui/down@2x.png)
+
+qt_add_resources(linuxcraft_ui translations PREFIX "/i18n" BASE i18n FILES i18n/en.json)
 
 add_executable(linuxcraft src/main.cpp)
 target_link_libraries(linuxcraft PRIVATE linuxcraft_ui)
@@ -108,6 +116,10 @@ if(LINUXCRAFT_TESTS)
       add_test(NAME ${t} COMMAND test_${t})
       set_tests_properties(${t} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QTWEBENGINE_DISABLE_SANDBOX=1")
     endforeach()
+    find_package(Python3 COMPONENTS Interpreter QUIET)
+    if(Python3_FOUND)
+      add_test(NAME translations COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/i18n/strings.py --check)
+    endif()
     if(LINUXCRAFT_ONLINE_TEST)
       add_executable(test_online tests/test_online.cpp)
       target_link_libraries(test_online PRIVATE linuxcraft_core Qt6::Test)

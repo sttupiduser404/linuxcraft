@@ -36,6 +36,8 @@ CreateDialog::CreateDialog(VersionCatalog *catalog, QWidget *parent)
     m_core->addItem(tr("Paper: быстрый, с плагинами"), int(Core::Paper));
     m_core->addItem(tr("Vanilla: как в обычной игре"), int(Core::Vanilla));
     m_core->addItem(tr("Fabric: с модами"), int(Core::Fabric));
+    m_core->addItem(tr("Forge: с модами"), int(Core::Forge));
+    m_core->addItem(tr("NeoForge: с модами"), int(Core::NeoForge));
     form->addRow(tr("Тип"), m_core);
     m_coreHint = Theme::label({}, "muted");
     m_coreHint->setWordWrap(true);
@@ -121,9 +123,10 @@ CreateDialog::CreateDialog(VersionCatalog *catalog, QWidget *parent)
 void CreateDialog::loadVersions()
 {
     const auto core = Core(m_core->currentData().toInt());
-    m_coreHint->setText(core == Core::Paper    ? tr("Подходит почти всем. Друзья заходят с обычной игры, плагины кладутся в папку plugins.")
-                        : core == Core::Fabric ? tr("Моды кладутся в папку mods. Большинство модов нужно поставить и друзьям.")
-                                               : tr("Официальный сервер Mojang без изменений."));
+    m_coreHint->setText(core == Core::Paper    ? tr("Подходит почти всем. Друзья заходят с обычной игры, плагины ставятся прямо из программы.")
+                        : core == Core::Vanilla
+                              ? tr("Официальный сервер Mojang без изменений.")
+                              : tr("Моды ставятся прямо из программы. Друзьям нужен тот же %1 и большинство тех же модов.").arg(coreTitle(core)));
     m_version->clear();
     m_version->setPlaceholderText(tr("Загружаю список…"));
     m_retry->hide();

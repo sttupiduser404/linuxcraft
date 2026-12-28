@@ -1,11 +1,15 @@
 #include "MainWindow.h"
 #include "CreateDialog.h"
+#include "Language.h"
 #include "ServerPage.h"
 #include "SettingsPage.h"
 #include "Theme.h"
+#include "VersionDialog.h"
+#include "core/Addons.h"
 #include "core/Playit.h"
 #include "core/VersionCatalog.h"
 #include <QCloseEvent>
+#include <QComboBox>
 #include <QFile>
 #include <QLabel>
 #include <QListWidget>
@@ -19,7 +23,7 @@ MainWindow::MainWindow(QWidget *parent)
 {
     setWindowTitle("LinuxCraft");
     resize(1040, 700);
-    setMinimumSize(760, 520);
+    setMinimumSize(820, 540);
     auto *root = new QHBoxLayout(this);
     root->setContentsMargins(0, 0, 0, 0);
     root->setSpacing(0);
@@ -42,6 +46,25 @@ MainWindow::MainWindow(QWidget *parent)
     sl->addWidget(m_list, 1);
     auto *add = Theme::button(tr("Новый сервер"));
     sl->addWidget(add);
+    auto *language = new QComboBox;
+    language->setObjectName("language");
+    language->addItem("Русский", "ru");
+    language->addItem("English", "en");
+    language->setCurrentIndex(language->findData(Language::current()));
+    sl->addWidget(language);
+    connect(language, &QComboBox::activated, this, [this, language] {
+        const QString code = language->currentData().toString();
+        if (code == Language::current())
+            return;
+        for (ServerPage *p : pages())
+            if (p->isRunning() || p->settings()->isDirty()) {
+                QMessageBox::information(this, "LinuxCraft", tr("Останови серверы и сохрани настройки, тогда язык можно будет сменить."));
+                language->setCurrentIndex(language->findData(Language::current()));
+                return;
+            }
+        Language::choose(code);
+        emit languageChanged();
+    });
     root->addWidget(side);
 
     m_stack = new QStackedWidget;
@@ -90,12 +113,20 @@ ServerPage *MainWindow::current() const { return qobject_cast<ServerPage *>(m_st
 
 void MainWindow::addServer(const ServerInfo &server, bool select)
 {
-    auto *page = new ServerPage(server, m_playit);
-    m_stack->addWidget(page);
+    m_stack->addWidget(makePage(server));
     m_list->addItem(server.name);
+    if (select)
+        m_list->setCurrentRow(m_list->count() - 1);
+    refreshList();
+}
+
+ServerPage *MainWindow::makePage(const ServerInfo &server)
+{
+    auto *page = new ServerPage(server, m_playit);
     connect(page, &ServerPage::tunnelRequested, this, &MainWindow::giveTunnel);
     connect(page, &ServerPage::tunnelReleased, this, &MainWindow::releaseTunnel);
     connect(page, &ServerPage::deleteRequested, this, &MainWindow::remove);
+    connect(page, &ServerPage::versionRequested, this, &MainWindow::changeVersion);
     connect(page, &ServerPage::stateChanged, this, [this] {
         refreshList();
         if (!m_quitting)
@@ -105,9 +136,31 @@ void MainWindow::addServer(const ServerInfo &server, bool select)
                 return;
         QMetaObject::invokeMethod(this, &QWidget::close, Qt::QueuedConnection);
     });
-    if (select)
-        m_list->setCurrentRow(m_list->count() - 1);
-    refreshList();
+    return page;
+}
+
+void MainWindow::changeVersion(ServerPage *page)
+{
+    if (page->isRunning())
+        return;
+    auto *d = new VersionDialog(page->server(), m_catalog, this);
+    d->setAttribute(Qt::WA_DeleteOnClose);
+    connect(d, &VersionDialog::done, page, [this, page](const ServerInfo &s) {
+        const bool versionChanged = s.version != page->server().version;
+        // Набор настроек зависит от версии, поэтому страница собирается заново.
+        ServerPage *fresh = makePage(s);
+        const int i = m_stack->indexOf(page);
+        const bool shown = m_stack->currentWidget() == page;
+        m_stack->insertWidget(i, fresh);
+        m_stack->removeWidget(page);
+        page->deleteLater();
+        if (shown)
+            m_stack->setCurrentWidget(fresh);
+        refreshList();
+        if (versionChanged && !Addons(s).installed().isEmpty())
+            fresh->openAddons(); // дополнения под старую версию нужно обновить
+    });
+    d->open(); // окно модальное: запустить сервер во время замены нельзя
 }
 
 void MainWindow::refreshList()

@@ -105,7 +105,7 @@ QWidget *SettingsPage::buildSimple()
     addToggle(f, "online-mode", tr("Пускать только с лицензией Minecraft"), true,
               tr("Без проверки любой может войти под чужим ником, даже под ником админа."));
     addToggle(f, "white-list", tr("Белый список"), false,
-              tr("Зайти смогут только добавленные. Добавить друга: команда whitelist add Ник в консоли."));
+              tr("Зайти смогут только добавленные. Добавляй друзей на вкладке «Игроки»."));
 
     heading(tr("Мир"));
     addText(f, "level-seed", tr("Сид"), tr("Действует только на новый мир."));
@@ -131,6 +131,10 @@ QWidget *SettingsPage::buildSimple()
     heading(tr("Сеть"));
     addNumber(f, "server-port", tr("Порт"), 1024, 65535, 25565, tr("Менять нужно, только если серверов несколько."));
 
+    heading(tr("Сервер"));
+    m_version = Theme::button(tr("Сменить версию"));
+    connect(m_version, &QPushButton::clicked, this, &SettingsPage::versionRequested);
+    f->addRow(QString("%1 %2").arg(coreTitle(m_server.core), m_server.version), m_version);
     m_delete = Theme::button(tr("Удалить сервер"), "danger");
     connect(m_delete, &QPushButton::clicked, this, &SettingsPage::deleteRequested);
     auto *row = new QHBoxLayout;
@@ -303,8 +307,10 @@ void SettingsPage::fillTable()
 void SettingsPage::setRunning(bool running)
 {
     m_running = running;
-    m_delete->setEnabled(!running);
-    m_delete->setToolTip(running ? tr("Сначала останови сервер") : QString());
+    for (QPushButton *b : {m_delete, m_version}) {
+        b->setEnabled(!running);
+        b->setToolTip(running ? tr("Сначала останови сервер") : QString());
+    }
     if (!running && !m_dirty)
         reload();
 }

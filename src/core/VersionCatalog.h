@@ -11,6 +11,7 @@ struct ServerArtifact {
     int javaMajor = 21;
 };
 
+// Для Forge и NeoForge url ведёт на установщик, а не на готовый сервер.
 // Списки версий и ссылки на серверные jar из официальных источников.
 class VersionCatalog : public QObject {
     Q_OBJECT
@@ -24,12 +25,18 @@ public:
 
     static bool isRelease(const QString &version);
     static int fallbackJava(const QString &version);
+    // 21.1.269 → 1.21.1, 26.4.1.7-beta → 26.4.1, 26.4.0.2 → 26.4
+    static QString neoForgeGameVersion(const QString &neoforge);
+    static QStringList sortedDescending(QStringList versions);
 
 private:
     void manifest(std::function<void(const QString &error)> done);
     void versionInfo(const QString &version, Http::JsonCallback done);
     void resolvePaper(const QString &version, int java, ArtifactCallback done);
     void resolveFabric(const QString &version, int java, ArtifactCallback done);
+
+    void forgeBuilds(Core core, std::function<void(const QHash<QString, QString> &builds, const QString &error)> done);
+    void resolveForge(Core core, const QString &version, int java, ArtifactCallback done);
 
     Http m_http;
     QStringList m_releases;             // от новых к старым
