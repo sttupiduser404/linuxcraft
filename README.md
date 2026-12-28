@@ -19,17 +19,29 @@
 ## Установка
 
 ```sh
-git clone https://github.com/sttupiduser404/linuxcraft.git
-cd linuxcraft
-./install.sh
+curl -fsSL https://raw.githubusercontent.com/sttupiduser404/linuxcraft/main/install.sh | sh
 ```
 
-Скрипт знает Debian, Ubuntu, Arch, Fedora и openSUSE. Он спросит пароль sudo, чтобы поставить зависимости, а саму программу положит в `~/.local`.
+На Ubuntu 24.04+ и Debian 13+ скрипт поставит `.deb` и спросит пароль sudo. На остальных дистрибутивах поставит AppImage в `~/.local`, без sudo.
+
+Файлы можно скачать и вручную со страницы [Releases](https://github.com/sttupiduser404/linuxcraft/releases). Удалить программу: `./install.sh --uninstall`, серверы и миры останутся.
+
+> Сейчас доступна тестовая версия (alpha). Делай копии важных миров.
 
 <details>
-<summary>Собрать вручную</summary>
+<summary>Собрать из исходников</summary>
 
 Нужны компилятор C++20, CMake 3.21+ и Qt 6.2+ (модули Widgets, Network и по желанию WebEngine).
+
+Скрипт поставит зависимости и соберёт программу сам (Debian, Ubuntu, Arch, Fedora, openSUSE):
+
+```sh
+git clone https://github.com/sttupiduser404/linuxcraft.git
+cd linuxcraft
+./install.sh --source
+```
+
+Или вручную:
 
 ```sh
 cmake -B build -DCMAKE_BUILD_TYPE=Release
@@ -43,7 +55,7 @@ cmake --build build
 | `-DLINUXCRAFT_TESTS=OFF` | Не собирать тесты |
 | `-DLINUXCRAFT_CONTACT=...` | Ссылка на репозиторий для User-Agent, её требует PaperMC. В форке укажи свою |
 
-Тесты запускаются командой `ctest --test-dir build`. Интернет им не нужен.
+Тесты запускаются командой `ctest --test-dir build`. Интернет им не нужен. Пакеты собирают скрипты `packaging/build-deb.sh` и `packaging/build-appimage.sh`.
 </details>
 
 ## Как позвать друзей

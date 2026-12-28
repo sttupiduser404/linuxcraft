@@ -9,10 +9,13 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
   set(CMAKE_BUILD_TYPE Release CACHE STRING "" FORCE)
 endif()
 
+# Полная версия с меткой пре-релиза. При выпуске её задаёт тег: v0.1.0-alpha → 0.1.0-alpha
+set(LINUXCRAFT_VERSION "${PROJECT_VERSION}-alpha" CACHE STRING "Версия программы")
 option(LINUXCRAFT_WEBVIEW "Встроенное окно входа (Qt WebEngine)" ON)
 set(LINUXCRAFT_CONTACT "https://github.com/sttupiduser404/linuxcraft" CACHE STRING
     "Ссылка на репозиторий: уходит в User-Agent, этого требует PaperMC")
 option(LINUXCRAFT_TESTS "Собрать тесты" ON)
+option(LINUXCRAFT_ONLINE_TEST "Проверка настоящих сервисов, нужен интернет" OFF)
 
 find_package(Qt6 6.2 REQUIRED COMPONENTS Core Gui Widgets Network)
 
@@ -28,7 +31,7 @@ add_library(linuxcraft_core STATIC
   src/core/Playit.cpp src/core/Playit.h)
 target_include_directories(linuxcraft_core PUBLIC src)
 target_link_libraries(linuxcraft_core PUBLIC Qt6::Core Qt6::Network)
-target_compile_definitions(linuxcraft_core PUBLIC LINUXCRAFT_VERSION="${PROJECT_VERSION}"
+target_compile_definitions(linuxcraft_core PUBLIC LINUXCRAFT_VERSION="${LINUXCRAFT_VERSION}"
                                                  LINUXCRAFT_CONTACT="${LINUXCRAFT_CONTACT}")
 target_compile_options(linuxcraft_core PUBLIC -Wall -Wextra)
 
@@ -73,6 +76,27 @@ foreach(size 16 24 32 48 64 128 256 512)
           DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/${size}x${size}/apps)
 endforeach()
 
+# Пакет .deb: cpack -G DEB
+string(REPLACE "-" "~" LINUXCRAFT_DEB_VERSION "${LINUXCRAFT_VERSION}") # ~alpha считается старше релиза
+set(CPACK_GENERATOR DEB)
+set(CPACK_PACKAGE_NAME linuxcraft)
+set(CPACK_PACKAGE_VERSION "${LINUXCRAFT_DEB_VERSION}")
+set(CPACK_PACKAGE_CONTACT "LinuxCraft <noreply@linuxcraft.invalid>")
+set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "Run a Minecraft server and share it with friends")
+set(CPACK_PACKAGE_DESCRIPTION "Downloads the server and Java, edits server.properties\nand gives friends an address through playit.gg.")
+set(CPACK_PACKAGE_HOMEPAGE_URL "${LINUXCRAFT_CONTACT}")
+set(CPACK_PACKAGING_INSTALL_PREFIX /usr)
+set(CPACK_STRIP_FILES ON)
+set(CPACK_DEBIAN_PACKAGE_SECTION games)
+set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON)
+set(CPACK_DEBIAN_PACKAGE_DEPENDS "qt6-qpa-plugins, tar, ca-certificates")
+set(CPACK_DEBIAN_PACKAGE_RECOMMENDS "qt6-wayland, qt6-translations-l10n, xdg-utils")
+set(CPACK_DEBIAN_FILE_NAME "linuxcraft_${LINUXCRAFT_VERSION}_amd64.deb")
+if(CMAKE_SYSTEM_PROCESSOR MATCHES "aarch64")
+  set(CPACK_DEBIAN_FILE_NAME "linuxcraft_${LINUXCRAFT_VERSION}_arm64.deb")
+endif()
+include(CPack)
+
 if(LINUXCRAFT_TESTS)
   find_package(Qt6 COMPONENTS Test QUIET)
   if(Qt6Test_FOUND)
@@ -84,5 +108,9 @@ if(LINUXCRAFT_TESTS)
       add_test(NAME ${t} COMMAND test_${t})
       set_tests_properties(${t} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QTWEBENGINE_DISABLE_SANDBOX=1")
     endforeach()
+    if(LINUXCRAFT_ONLINE_TEST)
+      add_executable(test_online tests/test_online.cpp)
+      target_link_libraries(test_online PRIVATE linuxcraft_core Qt6::Test)
+    endif()
   endif()
 endif()

@@ -4,10 +4,13 @@
 #include "core/ServerStore.h"
 #include <QApplication>
 #include <QDesktopServices>
+#include <QFile>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPushButton>
+#include <QTimer>
 #include <QVBoxLayout>
+#include <unistd.h>
 
 #ifdef LINUXCRAFT_WEBVIEW
 #include <QWebEngineCookieStore>
@@ -53,7 +56,21 @@ private:
 bool LoginWindow::hasWebView()
 {
 #ifdef LINUXCRAFT_WEBVIEW
-    return true;
+    static const bool usable = [] {
+        if (qEnvironmentVariableIsSet("QTWEBENGINE_DISABLE_SANDBOX"))
+            return true;
+        auto sysctl = [](const char *path) {
+            QFile f(path);
+            return f.open(QIODevice::ReadOnly) ? f.readAll().trimmed() : QByteArray();
+        };
+        if (geteuid() == 0 || sysctl("/proc/sys/kernel/unprivileged_userns_clone") == "0")
+            return false;
+        // Ubuntu 23.10+ разрешает песочницу только программам с профилем AppArmor.
+        // У системного Qt профиль есть, у движка внутри AppImage его нет.
+        return !(qEnvironmentVariableIsSet("APPIMAGE")
+                 && sysctl("/proc/sys/kernel/apparmor_restrict_unprivileged_userns") == "1");
+    }();
+    return usable;
 #else
     return false;
 #endif
@@ -62,9 +79,27 @@ bool LoginWindow::hasWebView()
 void LoginWindow::forgetSession()
 {
 #ifdef LINUXCRAFT_WEBVIEW
+    if (!hasWebView())
+        return;
     siteProfile()->cookieStore()->deleteAllCookies();
     siteProfile()->clearHttpCache();
 #endif
+}
+
+void LoginWindow::probe(std::function<void(bool)> done)
+{
+#ifdef LINUXCRAFT_WEBVIEW
+    if (hasWebView()) {
+        auto *page = new QWebEnginePage(qApp);
+        QObject::connect(page, &QWebEnginePage::loadFinished, page, [page, done](bool ok) {
+            page->deleteLater();
+            QTimer::singleShot(0, qApp, [done, ok] { done(ok); });
+        });
+        page->setHtml("<p>ok</p>");
+        return;
+    }
+#endif
+    done(false);
 }
 
 LoginWindow::LoginWindow(Playit *playit, const QUrl &url, QWidget *parent) : QDialog(parent), m_url(url)
@@ -102,6 +137,11 @@ LoginWindow::LoginWindow(Playit *playit, const QUrl &url, QWidget *parent) : QDi
     });
     connect(this, &QDialog::finished, playit, &Playit::cancelLink);
 
+    if (!hasWebView()) {
+        setMinimumWidth(460);
+        openExternally(tr("Страница открыта в браузере. Войди там, и это окно закроется само."));
+        return;
+    }
 #ifdef LINUXCRAFT_WEBVIEW
     resize(980, 760);
     auto *view = new QWebEngineView(this);
@@ -123,9 +163,6 @@ LoginWindow::LoginWindow(Playit *playit, const QUrl &url, QWidget *parent) : QDi
     });
     root->addWidget(view, 1);
     view->load(url);
-#else
-    setMinimumWidth(460);
-    openExternally(tr("Страница открыта в браузере. Войди там, и это окно закроется само."));
 #endif
 }
 
