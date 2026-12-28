@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=LinuxCraft
+GenericName=Game server manager
+GenericName[ru]=Менеджер игровых серверов
+Comment=Run a Minecraft server and share it with friends
+Comment[ru]=Сервер Minecraft для друзей в пару кликов
+Exec=linuxcraft
+Icon=linuxcraft
+Terminal=false
+Categories=Game;
+StartupWMClass=linuxcraft

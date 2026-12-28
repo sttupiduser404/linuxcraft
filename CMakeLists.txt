@@ -1,0 +1,88 @@
+cmake_minimum_required(VERSION 3.21)
+project(linuxcraft VERSION 0.1.0 LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_AUTOMOC ON)
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+  set(CMAKE_BUILD_TYPE Release CACHE STRING "" FORCE)
+endif()
+
+option(LINUXCRAFT_WEBVIEW "Встроенное окно входа (Qt WebEngine)" ON)
+set(LINUXCRAFT_CONTACT "https://github.com/sttupiduser404/linuxcraft" CACHE STRING
+    "Ссылка на репозиторий: уходит в User-Agent, этого требует PaperMC")
+option(LINUXCRAFT_TESTS "Собрать тесты" ON)
+
+find_package(Qt6 6.2 REQUIRED COMPONENTS Core Gui Widgets Network)
+
+add_library(linuxcraft_core STATIC
+  src/core/Http.cpp src/core/Http.h
+  src/core/Endpoints.h
+  src/core/Properties.cpp src/core/Properties.h
+  src/core/ServerStore.cpp src/core/ServerStore.h
+  src/core/VersionCatalog.cpp src/core/VersionCatalog.h
+  src/core/JavaRuntime.cpp src/core/JavaRuntime.h
+  src/core/Installer.cpp src/core/Installer.h
+  src/core/ServerProcess.cpp src/core/ServerProcess.h
+  src/core/Playit.cpp src/core/Playit.h)
+target_include_directories(linuxcraft_core PUBLIC src)
+target_link_libraries(linuxcraft_core PUBLIC Qt6::Core Qt6::Network)
+target_compile_definitions(linuxcraft_core PUBLIC LINUXCRAFT_VERSION="${PROJECT_VERSION}"
+                                                 LINUXCRAFT_CONTACT="${LINUXCRAFT_CONTACT}")
+target_compile_options(linuxcraft_core PUBLIC -Wall -Wextra)
+
+add_library(linuxcraft_ui STATIC
+  src/ui/MainWindow.cpp src/ui/MainWindow.h
+  src/ui/ServerPage.cpp src/ui/ServerPage.h
+  src/ui/SettingsPage.cpp src/ui/SettingsPage.h
+  src/ui/SharePage.cpp src/ui/SharePage.h
+  src/ui/CreateDialog.cpp src/ui/CreateDialog.h
+  src/ui/LoginWindow.cpp src/ui/LoginWindow.h
+  src/ui/Theme.cpp src/ui/Theme.h)
+target_link_libraries(linuxcraft_ui PUBLIC linuxcraft_core Qt6::Gui Qt6::Widgets)
+
+if(LINUXCRAFT_WEBVIEW)
+  find_package(Qt6 COMPONENTS WebEngineWidgets QUIET)
+  if(Qt6WebEngineWidgets_FOUND)
+    target_link_libraries(linuxcraft_ui PUBLIC Qt6::WebEngineWidgets)
+    target_compile_definitions(linuxcraft_ui PUBLIC LINUXCRAFT_WEBVIEW)
+    message(STATUS "Вход: встроенное окно (Qt WebEngine)")
+  else()
+    message(WARNING "Qt WebEngine не найден: вход будет открываться в обычном браузере")
+  endif()
+endif()
+
+qt_add_resources(linuxcraft_ui icons PREFIX "/" BASE packaging/icons FILES
+  packaging/icons/16x16/linuxcraft.png packaging/icons/32x32/linuxcraft.png
+  packaging/icons/48x48/linuxcraft.png packaging/icons/128x128/linuxcraft.png
+  packaging/icons/256x256/linuxcraft.png)
+
+qt_add_resources(linuxcraft_ui widgets PREFIX "/ui" BASE packaging/ui FILES
+  packaging/ui/check.png packaging/ui/check@2x.png packaging/ui/dash.png packaging/ui/dash@2x.png
+  packaging/ui/up.png packaging/ui/up@2x.png packaging/ui/down.png packaging/ui/down@2x.png)
+
+add_executable(linuxcraft src/main.cpp)
+target_link_libraries(linuxcraft PRIVATE linuxcraft_ui)
+
+include(GNUInstallDirs)
+install(TARGETS linuxcraft RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+install(FILES packaging/linuxcraft.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
+foreach(size 16 24 32 48 64 128 256 512)
+  install(FILES packaging/icons/${size}x${size}/linuxcraft.png
+          DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/${size}x${size}/apps)
+endforeach()
+
+if(LINUXCRAFT_TESTS)
+  find_package(Qt6 COMPONENTS Test QUIET)
+  if(Qt6Test_FOUND)
+    enable_testing()
+    foreach(t core ui)
+      add_executable(test_${t} tests/test_${t}.cpp tests/MockHttp.h)
+      target_link_libraries(test_${t} PRIVATE linuxcraft_ui Qt6::Test)
+      target_compile_definitions(test_${t} PRIVATE TEST_DIR="${CMAKE_CURRENT_SOURCE_DIR}/tests")
+      add_test(NAME ${t} COMMAND test_${t})
+      set_tests_properties(${t} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QTWEBENGINE_DISABLE_SANDBOX=1")
+    endforeach()
+  endif()
+endif()
