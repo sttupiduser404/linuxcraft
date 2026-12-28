@@ -1,5 +1,10 @@
 #!/bin/sh
 # Ведёт себя как сервер Minecraft: пишет журнал и слушает команды.
+case "$*" in *--installServer*) # установщик Forge или NeoForge
+  for d in net/minecraftforge/forge/26.4.1-68.0.2 net/neoforged/neoforge/26.4.1.10-beta; do
+    mkdir -p "libraries/$d"; : > "libraries/$d/unix_args.txt"; done
+  echo "The server installed successfully"; exit 0 ;;
+esac
 echo "$@" > args.txt
 echo "[12:00:00] [Server thread/INFO]: Starting minecraft server"
 [ -f crash ] && { echo "java.lang.OutOfMemoryError: Java heap space"; exit 1; }

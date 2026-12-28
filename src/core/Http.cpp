@@ -68,6 +68,18 @@ void Http::getJson(const QUrl &url, JsonCallback done)
     handleJson(m_net.get(request(url)), std::move(done));
 }
 
+void Http::getText(const QUrl &url, std::function<void(const QString &, const QString &)> done)
+{
+    QNetworkReply *reply = m_net.get(request(url));
+    connect(reply, &QNetworkReply::finished, this, [reply, done] {
+        reply->deleteLater();
+        if (reply->error() != QNetworkReply::NoError)
+            done({}, describe(reply));
+        else
+            done(QString::fromUtf8(reply->read(4096)).trimmed(), {});
+    });
+}
+
 void Http::postJson(const QUrl &url, const QJsonObject &body, const QByteArray &authorization, JsonCallback done)
 {
     QNetworkRequest req = request(url);

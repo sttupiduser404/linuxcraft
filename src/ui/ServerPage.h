@@ -9,6 +9,7 @@ class QPlainTextEdit;
 class QPushButton;
 class QTabWidget;
 class SettingsPage;
+class AddonsPage;
 class SharePage;
 
 class ServerPage : public QWidget {
@@ -19,6 +20,8 @@ public:
     ServerProcess *process() const { return m_process; }
     SettingsPage *settings() const { return m_settings; }
     QTabWidget *tabs() const { return m_tabs; }
+    AddonsPage *addons() const { return m_addons; } // nullptr у Vanilla
+    void openAddons();
     void setTunnelOwner(bool owner);
     bool isRunning() const { return m_process->state() != ServerProcess::State::Stopped; }
 
@@ -27,6 +30,7 @@ signals:
     void tunnelRequested(ServerPage *page);
     void tunnelReleased(ServerPage *page);
     void deleteRequested(ServerPage *page);
+    void versionRequested(ServerPage *page);
 
 protected:
     bool eventFilter(QObject *o, QEvent *e) override;
@@ -47,6 +51,7 @@ private:
     QLineEdit *m_input;
     SettingsPage *m_settings;
     SharePage *m_share;
+    AddonsPage *m_addons = nullptr;
     QStringList m_history;
     int m_historyPos = 0;
     bool m_owner = false;

@@ -1,5 +1,6 @@
 // Настоящие сервисы: списки версий, ссылки на серверы, Java и привязка playit.
 // Сам сервер Minecraft не скачивается и не запускается: для этого нужно принять EULA.
+#include "core/Addons.h"
 #include "core/JavaRuntime.h"
 #include "core/Playit.h"
 #include "core/VersionCatalog.h"
@@ -16,7 +17,7 @@ private slots:
     void catalog_data()
     {
         QTest::addColumn<int>("core");
-        for (Core c : {Core::Vanilla, Core::Paper, Core::Fabric})
+        for (Core c : kAllCores)
             QTest::newRow(qPrintable(coreId(c))) << int(c);
     }
     void catalog()
@@ -43,6 +44,41 @@ private slots:
         QNetworkReply *head = net.head(req);
         QTRY_VERIFY_WITH_TIMEOUT(head->isFinished(), 40000);
         QVERIFY2(head->error() == QNetworkReply::NoError, qPrintable(head->errorString()));
+    }
+    void modrinth_data()
+    {
+        QTest::addColumn<int>("core");
+        QTest::addColumn<QString>("version");
+        QTest::addColumn<QString>("project");
+        QTest::newRow("paper") << int(Core::Paper) << "1.21.11" << "simple-voice-chat";
+        QTest::newRow("fabric") << int(Core::Fabric) << "1.21.11" << "lithium";
+        QTest::newRow("forge") << int(Core::Forge) << "1.20.1" << "simple-voice-chat";
+        QTest::newRow("neoforge") << int(Core::NeoForge) << "1.21.1" << "lithium";
+    }
+    void modrinth()
+    {
+        QFETCH(int, core);
+        QFETCH(QString, version);
+        QFETCH(QString, project);
+        ServerInfo s;
+        s.core = Core(core);
+        s.version = version;
+        s.dir = m_home.filePath("addons-" + coreId(s.core));
+        QDir().mkpath(s.dir);
+        Addons a(s);
+        QList<CatalogAddon> found;
+        QString error;
+        bool done = false;
+        a.search("", 0, [&](const QList<CatalogAddon> &f, int, const QString &e) { found = f; error = e; done = true; });
+        QTRY_VERIFY_WITH_TIMEOUT(done, 40000);
+        QVERIFY2(error.isEmpty() && found.size() == 20, qPrintable(error));
+        qInfo().noquote() << found[0].title << found[1].title << found[2].title;
+        done = false;
+        a.install(project, [&](const QStringList &, const QString &e) { error = e; done = true; });
+        QTRY_VERIFY_WITH_TIMEOUT(done, 90000);
+        QVERIFY2(error.isEmpty(), qPrintable(error));
+        QVERIFY(!a.installed().isEmpty());
+        qInfo().noquote() << a.installed()[0].file;
     }
     void java()
     {

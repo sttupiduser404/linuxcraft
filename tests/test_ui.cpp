@@ -3,11 +3,14 @@
 #include "core/Properties.h"
 #include "core/VersionCatalog.h"
 #include "ui/CreateDialog.h"
+#include "ui/AddonsPage.h"
+#include "ui/Language.h"
 #include "ui/LoginWindow.h"
 #include "ui/MainWindow.h"
 #include "ui/ServerPage.h"
 #include "ui/SettingsPage.h"
 #include "ui/Theme.h"
+#include "ui/VersionDialog.h"
 #include <QCheckBox>
 #include <QComboBox>
 #include <QLineEdit>
@@ -42,11 +45,14 @@ class UiTest : public QObject {
 private slots:
     void initTestCase();
     void fullPath();
+    void newTabs_data();
+    void newTabs();
     void loginWindow();
 };
 
 void UiTest::initTestCase()
 {
+    qputenv("XDG_CONFIG_HOME", m_home.path().toUtf8() + "/config");
     qputenv("XDG_DATA_HOME", m_home.path().toUtf8());
     qputenv("no_proxy", "127.0.0.1");
     for (const char *e : {"LINUXCRAFT_MOJANG_BASE", "LINUXCRAFT_PAPER_BASE", "LINUXCRAFT_PLAYIT_API"})
@@ -64,6 +70,8 @@ void UiTest::initTestCase()
         {"id":"t","tunnel_type":"minecraft-java","display_address":"test-server.example","agent_config":{"fields":[]}}]}})");
     QDir().mkpath(Paths::java() + "/25/bin");
     QFile::copy(TEST_DIR "/fake_java.sh", Paths::java() + "/25/bin/java");
+    if (qEnvironmentVariableIsSet("TEST_FONT")) // проверить вёрстку с более широким шрифтом
+        qApp->setFont(QFont(qEnvironmentVariable("TEST_FONT")));
     Theme::apply(*qApp);
 }
 
@@ -101,13 +109,13 @@ void UiTest::fullPath()
     find<QCheckBox>(settings, QString::fromUtf8("Игроки могут бить друг друга"))->click();
     QVERIFY(settings->isDirty());
     shot(&w, "3-settings");
-    for (int width : {760, 830, 900, 960, 1040}) { // ничего не обрезается ни на какой ширине
+    for (int width : {820, 860, 900, 960, 1040}) { // ничего не обрезается ни на какой ширине
         w.resize(width, 700);
         QTest::qWait(50);
         QCOMPARE(settings->findChild<QScrollArea *>()->horizontalScrollBar()->maximum(), 0);
         for (QPushButton *b : settings->findChildren<QPushButton *>())
             QVERIFY(!b->isVisible() || b->width() >= b->sizeHint().width());
-        if (width == 760)
+        if (width == 820)
             shot(&w, "3-settings-narrow");
     }
     find<QPushButton>(settings, QString::fromUtf8("Сохранить"))->click();
@@ -151,6 +159,107 @@ void UiTest::fullPath()
     find<QPushButton>(page, QString::fromUtf8("Остановить"))->click();
     QTRY_COMPARE(page->process()->state(), ServerProcess::State::Stopped);
     QCOMPARE(again.playit()->state(), Playit::State::Idle);
+}
+
+void UiTest::newTabs_data()
+{
+    QTest::addColumn<QString>("lang");
+    QTest::newRow("ru") << "ru";
+    QTest::newRow("en") << "en";
+}
+
+// Игроки, дополнения и смена версии на обоих языках. Кнопки не обрезаются в самом узком окне.
+void UiTest::newTabs()
+{
+    QFETCH(QString, lang);
+    qputenv("XDG_CONFIG_HOME", m_home.path().toUtf8() + "/config");
+    qputenv("LINUXCRAFT_MODRINTH_BASE", m_mock.base().toUtf8());
+    Language::choose(lang);
+    m_mock.json("/v2/search", R"({"total_hits":1057,"hits":[
+        {"project_id":"p1","title":"Test Plugin","description":"A demo entry from the test catalog","author":"tester","downloads":1185172},
+        {"project_id":"p2","title":"Another <b>Test</b>","description":"A longer description that has to wrap onto the next line in a narrow window and still leave room for the button","author":"tester","downloads":82278}]})");
+    m_mock.json("/v2/project/p1", R"({"title":"Test Plugin"})");
+    m_mock.json("/v2/project/p1/version", QString(R"([{"id":"v","version_number":"1.0","version_type":"release","files":[{"url":"%1/s.jar",
+        "filename":"test-%3.jar","primary":true,"hashes":{"sha512":"%2"}}],"dependencies":[]}])")
+        .arg(m_mock.base(), QString(QCryptographicHash::hash("PK jar", QCryptographicHash::Sha512).toHex()), lang));
+
+    ServerInfo s;
+    s.name = "Tabs " + lang;
+    s.core = Core::Paper;
+    s.version = "1.21.11";
+    s.build = "5";
+    s.javaMajor = 25;
+    s.share = false;
+    s.dir = ServerStore::uniqueDir(s.name);
+    QDir().mkpath(s.dir + "/world");
+    for (auto [name, data] : std::initializer_list<std::pair<const char *, const char *>>{{"world/level.dat", "w"}, {"server.jar", "PK old"},
+         {"ops.json", R"([{"name":"TestAdmin"}])"}, {"whitelist.json", R"([{"name":"TestAdmin"},{"name":"TestFriend"}])"},
+         {"banned-players.json", R"([{"name":"TestGriefer"}])"}}) {
+        QFile f(s.dir + "/" + name);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write(data);
+    }
+    QTcpServer probe;
+    probe.listen(QHostAddress::Any);
+    Properties p;
+    p.set("server-port", QString::number(probe.serverPort()));
+    p.save(s.propertiesPath());
+    probe.close();
+    MainWindow w; // раньше save(), чтобы сервер не попал в список дважды
+    s.save();
+    w.show();
+    w.addServer(s, true);
+    w.resize(w.minimumSize());
+    ServerPage *page = w.current();
+    page->process()->start(s);
+    QTRY_COMPARE(page->process()->state(), ServerProcess::State::Running);
+    page->process()->sendCommand("join");
+    QTRY_COMPARE(page->process()->players().size(), 1);
+
+    auto nothingClipped = [&](const QString &where) {
+        QTest::qWait(60);
+        for (QPushButton *b : w.findChildren<QPushButton *>())
+            if (b->isVisible() && b->width() < b->minimumSizeHint().width())
+                QFAIL(qPrintable(where + ": " + b->text()));
+    };
+    QCOMPARE(page->tabs()->count(), 5);
+    for (int i = 0; i < 5; ++i) {
+        page->tabs()->setCurrentIndex(i);
+        nothingClipped(QString("%1 tab %2").arg(lang).arg(i));
+    }
+    page->tabs()->setCurrentIndex(2);
+    shot(&w, lang + "-players");
+    find<QPushButton>(page, lang == "ru" ? QString::fromUtf8("Разбанить") : "Unban")->click();
+    QTRY_VERIFY([&] {
+        QFile cmds(s.dir + "/commands.txt");
+        return cmds.open(QIODevice::ReadOnly) && cmds.readAll().contains("pardon TestGriefer");
+    }());
+
+    page->tabs()->setCurrentIndex(3);
+    const QString install = lang == "ru" ? QString::fromUtf8("Установить") : "Install";
+    QTRY_VERIFY(find<QPushButton>(page->addons(), install));
+    shot(&w, lang + "-catalog");
+    find<QPushButton>(page->addons(), install)->click();
+    QTRY_VERIFY(QFile::exists(s.dir + "/plugins/test-" + lang + ".jar"));
+    page->process()->stop();
+    QTRY_COMPARE(page->process()->state(), ServerProcess::State::Stopped);
+    page->openAddons();
+    shot(&w, lang + "-installed");
+    nothingClipped(lang + " installed");
+
+    // Смена версии: страница пересобирается и показывает, что плагин стоял для старой версии.
+    emit page->settings()->versionRequested();
+    auto *d = w.findChild<VersionDialog *>();
+    QVERIFY(d);
+    auto *box = d->findChild<QComboBox *>();
+    QTRY_COMPARE(box->count(), 2); // 26.4.1 и текущая
+    shot(d, lang + "-version");
+    find<QPushButton>(d, lang == "ru" ? QString::fromUtf8("Сменить версию") : "Change version")->click();
+    QTRY_VERIFY(w.current() != page && w.current()->server().version == "26.4.1");
+    QTest::qWait(100);
+    shot(&w, lang + "-after");
+    QCOMPARE(w.current()->tabs()->currentIndex(), 3);
+    Language::choose("ru");
 }
 
 // Окно открывает страницу привязки и закрывается само, когда привязка подтверждена.

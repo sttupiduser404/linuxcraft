@@ -29,6 +29,7 @@ protected:
 signals:
     void serverChanged(const ServerInfo &server);
     void deleteRequested();
+    void versionRequested();
 
 private:
     using Choice = std::pair<QString, QString>; // значение, подпись
@@ -53,7 +54,7 @@ private:
     QTableWidget *m_table;
     QLineEdit *m_filter;
     QLabel *m_note;
-    QPushButton *m_save, *m_revert, *m_delete;
+    QPushButton *m_save, *m_revert, *m_delete, *m_version;
     bool m_dirty = false;
     bool m_filling = false;
     bool m_running = false;

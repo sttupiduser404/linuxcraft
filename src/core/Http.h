@@ -23,6 +23,8 @@ public:
     ~Http() override;
 
     void getJson(const QUrl &url, JsonCallback done);
+    // Короткий текстовый файл, например контрольная сумма из Maven.
+    void getText(const QUrl &url, std::function<void(const QString &text, const QString &error)> done);
     void postJson(const QUrl &url, const QJsonObject &body, const QByteArray &authorization, JsonCallback done);
     // Скачивает во временный файл рядом, сверяет сумму и только потом переименовывает.
     void download(const QUrl &url, const QString &path, const Checksum &sum,

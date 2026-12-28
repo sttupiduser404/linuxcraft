@@ -79,11 +79,11 @@ void ServerProcess::launch(const QString &java)
 {
     setState(State::Starting);
     m_proc.setWorkingDirectory(m_server.dir);
-    m_proc.start(java, {
+    m_proc.start(java, QStringList{
         QString("-Xms%1M").arg(std::min(m_server.ramMb, 1024)),
         QString("-Xmx%1M").arg(m_server.ramMb),
-        "-Dfile.encoding=UTF-8", "-Dstdout.encoding=UTF-8", "-Dstderr.encoding=UTF-8", "-Dstdin.encoding=UTF-8",
-        "-jar", "server.jar", "nogui"});
+        "-Dfile.encoding=UTF-8", "-Dstdout.encoding=UTF-8", "-Dstderr.encoding=UTF-8", "-Dstdin.encoding=UTF-8"}
+        + (m_server.launch.isEmpty() ? QStringList{"-jar", "server.jar"} : m_server.launch) + QStringList{"nogui"});
 }
 
 void ServerProcess::sendCommand(const QString &command)

@@ -1,5 +1,7 @@
 #include "MockHttp.h"
+#include "core/Addons.h"
 #include "core/Installer.h"
+#include "core/Players.h"
 #include "core/Playit.h"
 #include "core/ServerProcess.h"
 #include <QJsonArray>
@@ -50,6 +52,14 @@ private slots:
     void gameRuleVersions();
     void serverDirsStayInsideAndUnique();
     void oldNameDataIsMigrated();
+    void neoForgeVersions();
+    void forgeInstall_data();
+    void forgeInstall();
+    void versionChangeKeepsWorld();
+    void failedVersionChangeKeepsServer();
+    void addonFileNames();
+    void addonsInstallUpdateRemove();
+    void playersFromFiles();
     void versionLists();
     void install_data();
     void install();
@@ -66,7 +76,8 @@ void CoreTest::initTestCase()
     const QString b = m_mock.base();
     qputenv("XDG_DATA_HOME", m_home.path().toUtf8());
     for (const char *e : {"LINUXCRAFT_MOJANG_BASE", "LINUXCRAFT_PAPER_BASE", "LINUXCRAFT_FABRIC_BASE",
-                          "LINUXCRAFT_ADOPTIUM_BASE", "LINUXCRAFT_PLAYIT_API", "LINUXCRAFT_PLAYIT_SITE"})
+                          "LINUXCRAFT_ADOPTIUM_BASE", "LINUXCRAFT_PLAYIT_API", "LINUXCRAFT_PLAYIT_SITE", "LINUXCRAFT_FORGE_BASE", "LINUXCRAFT_FORGE_MAVEN", "LINUXCRAFT_NEOFORGE_BASE",
+                          "LINUXCRAFT_MODRINTH_BASE"})
         qputenv(e, b.toUtf8());
     qputenv("LINUXCRAFT_PLAYIT_AGENT", TEST_DIR "/fake_agent.sh");
     qputenv("no_proxy", "127.0.0.1");
@@ -166,6 +177,216 @@ void CoreTest::oldNameDataIsMigrated()
     QVERIFY(servers[0].dir.contains("/linuxcraft/servers/mir"));
     QVERIFY(!QDir(home.path() + "/cubedock").exists());
     qputenv("XDG_DATA_HOME", before);
+}
+
+void CoreTest::neoForgeVersions()
+{
+    QCOMPARE(VersionCatalog::neoForgeGameVersion("21.1.269"), "1.21.1");
+    QCOMPARE(VersionCatalog::neoForgeGameVersion("21.0.5-beta"), "1.21");
+    QCOMPARE(VersionCatalog::neoForgeGameVersion("26.4.1.7-beta"), "26.4.1");
+    QCOMPARE(VersionCatalog::neoForgeGameVersion("26.4.0.34-beta"), "26.4");
+    QCOMPARE(VersionCatalog::neoForgeGameVersion("26.1.0.0-alpha.1+snapshot-1"), "");
+    m_mock.json("/api/maven/versions/releases/net/neoforged/neoforge",
+                R"({"versions":["21.1.9","21.1.10","21.1.11-beta","26.4.1.7-beta","26.4.1.10-beta"]})");
+    m_mock.json("/net/minecraftforge/forge/promotions_slim.json",
+                R"({"promos":{"1.7.10-latest":"10.1","1.12.2-latest":"14.9","1.12.2-recommended":"14.5","26.4.1-latest":"68.0.2"}})");
+    VersionCatalog c;
+    QHash<int, QStringList> got;
+    for (Core core : {Core::Forge, Core::NeoForge})
+        c.versions(core, [&got, core](const QStringList &v, const QString &) { got[int(core)] = v; });
+    QTRY_COMPARE(got.size(), 2);
+    QCOMPARE(got[int(Core::Forge)], QStringList({"26.4.1", "1.12.2"}));
+    QCOMPARE(got[int(Core::NeoForge)], QStringList({"26.4.1", "1.21.1"}));
+}
+
+void CoreTest::forgeInstall_data()
+{
+    QTest::addColumn<int>("core");
+    QTest::addColumn<QString>("url");
+    QTest::addColumn<QString>("launch");
+    QTest::newRow("forge") << int(Core::Forge) << "/net/minecraftforge/forge/26.4.1-68.0.2/forge-26.4.1-68.0.2-installer.jar"
+                           << "@libraries/net/minecraftforge/forge/26.4.1-68.0.2/unix_args.txt";
+    QTest::newRow("neoforge") << int(Core::NeoForge) << "/releases/net/neoforged/neoforge/26.4.1.10-beta/neoforge-26.4.1.10-beta-installer.jar"
+                              << "@libraries/net/neoforged/neoforge/26.4.1.10-beta/unix_args.txt";
+}
+
+void CoreTest::forgeInstall()
+{
+    QFETCH(int, core);
+    QFETCH(QString, url);
+    QFETCH(QString, launch);
+    m_mock.routes[url] = [](auto &&...) { return kJar; };
+    m_mock.json(url + ".sha1", hashOf(QCryptographicHash::Sha1));
+    VersionCatalog c;
+    Installer inst(&c);
+    QSignalSpy bad(&inst, &Installer::failed);
+    std::optional<ServerInfo> got;
+    connect(&inst, &Installer::finished, this, [&](const ServerInfo &s) { got = s; });
+    ServerInfo s;
+    s.name = "Loader " + coreId(Core(core));
+    s.core = Core(core);
+    s.version = "26.4.1";
+    inst.create(s, {});
+    QTRY_VERIFY(got || !bad.isEmpty());
+    QVERIFY2(got, bad.isEmpty() ? "" : qPrintable(bad[0][0].toString()));
+    QCOMPARE(got->launch, QStringList{launch});
+    QCOMPARE(ServerInfo::load(got->dir)->launch, QStringList{launch});
+    QVERIFY(!QFile::exists(got->dir + "/linuxcraft-download.jar"));
+
+    Properties p;
+    QTcpServer probe;
+    probe.listen(QHostAddress::Any);
+    p.set("server-port", QString::number(probe.serverPort()));
+    p.save(got->propertiesPath());
+    probe.close();
+    ServerProcess proc;
+    proc.start(*got);
+    QTRY_COMPARE(proc.state(), ServerProcess::State::Running);
+    QFile args(got->dir + "/args.txt");
+    QVERIFY(args.open(QIODevice::ReadOnly));
+    const QByteArray line = args.readAll();
+    QVERIFY(line.contains(launch.toUtf8()) && !line.contains("server.jar"));
+    proc.stop();
+    QTRY_COMPARE(proc.state(), ServerProcess::State::Stopped);
+}
+
+static void writeFile(const QString &path, const QByteArray &data)
+{
+    QDir().mkpath(QFileInfo(path).absolutePath());
+    QFile f(path);
+    QVERIFY(f.open(QIODevice::WriteOnly));
+    f.write(data);
+}
+
+static QByteArray readFile(const QString &path)
+{
+    QFile f(path);
+    return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+}
+
+void CoreTest::versionChangeKeepsWorld()
+{
+    ServerInfo s = makeServer("Upgrade");
+    s.core = Core::Paper;
+    s.version = "1.21.11";
+    s.save();
+    writeFile(s.jarPath(), "old jar");
+    writeFile(s.dir + "/world/level.dat", "world");
+    writeFile(s.dir + "/world_nether/x", "nether");
+    const QByteArray props = readFile(s.propertiesPath());
+    VersionCatalog c;
+    Installer inst(&c);
+    std::optional<ServerInfo> got;
+    connect(&inst, &Installer::finished, this, [&](const ServerInfo &r) { got = r; });
+    inst.changeVersion(s, "26.4.1");
+    QTRY_VERIFY(got);
+    QCOMPARE(ServerInfo::load(s.dir)->version, "26.4.1");
+    QCOMPARE(readFile(s.jarPath()), kJar);
+    QCOMPARE(readFile(s.dir + "/world/level.dat"), "world");
+    QCOMPARE(readFile(s.propertiesPath()), props);
+    const QStringList backups = QDir(s.dir + "/backups").entryList(QDir::Dirs | QDir::NoDotAndDotDot);
+    QCOMPARE(backups.size(), 1);
+    QVERIFY(backups[0].endsWith("_1.21.11"));
+    QCOMPARE(readFile(s.dir + "/backups/" + backups[0] + "/world/level.dat"), "world");
+    QCOMPARE(readFile(s.dir + "/backups/" + backups[0] + "/world_nether/x"), "nether");
+}
+
+void CoreTest::failedVersionChangeKeepsServer()
+{
+    ServerInfo s = makeServer("Keep");
+    s.core = Core::Vanilla;
+    s.version = "26.4.1";
+    s.save();
+    writeFile(s.jarPath(), "old jar");
+    writeFile(s.dir + "/world/level.dat", "world");
+    VersionCatalog c;
+    Installer inst(&c);
+    QSignalSpy bad(&inst, &Installer::failed);
+    inst.changeVersion(s, "1.20.1"); // у этой версии в заглушке неверная сумма
+    QTRY_COMPARE(bad.size(), 1);
+    QCOMPARE(readFile(s.jarPath()), "old jar");
+    QCOMPARE(readFile(s.dir + "/world/level.dat"), "world");
+    QCOMPARE(ServerInfo::load(s.dir)->version, "26.4.1");
+    QVERIFY(!QFile::exists(s.dir + "/linuxcraft-download.jar"));
+}
+
+void CoreTest::addonFileNames()
+{
+    QCOMPARE(Addons::safeFileName("ok-1.0+mc26.jar"), "ok-1.0+mc26.jar");
+    for (const char *evil : {"../evil.jar", "a/b.jar", "..\\x.jar", ".hidden.jar", "run.sh", "", "a\n.jar"})
+        QCOMPARE(Addons::safeFileName(evil), "");
+}
+
+void CoreTest::addonsInstallUpdateRemove()
+{
+    const QString sum = hashOf(QCryptographicHash::Sha512), b = m_mock.base();
+    auto version = [&](const QString &id, const QString &type, const QString &file, const QString &hash, const QString &deps = "") {
+        return QString(R"({"id":"%1","version_number":"%1","version_type":"%2","files":[{"url":"%3/f/%4","filename":"%4","primary":true,
+            "hashes":{"sha512":"%5"}}],"dependencies":[%6]})").arg(id, type, b, file, hash, deps);
+    };
+    for (const char *id : {"main", "lib", "bad"})
+        m_mock.json(QString("/v2/project/") + id, QString(R"({"title":"T-%1"})").arg(id));
+    for (const char *f : {"main-1.jar", "main-2.jar", "lib-1.jar", "bad-1.jar"})
+        m_mock.routes[QString("/f/") + f] = [](auto &&...) { return kJar; };
+    const QString dep = R"({"project_id":"lib","dependency_type":"required"},{"project_id":"zzz","dependency_type":"optional"})";
+    m_mock.json("/v2/project/main/version", "[" + version("m2b", "beta", "main-9.jar", sum) + "," + version("m1", "release", "main-1.jar", sum, dep) + "]");
+    m_mock.json("/v2/project/lib/version", "[" + version("l1", "release", "lib-1.jar", sum, R"({"project_id":"main","dependency_type":"required"})") + "]"); // взаимная зависимость
+    m_mock.json("/v2/project/bad/version", "[" + version("b1", "release", "bad-1.jar", QString(128, '0'), R"({"project_id":"lib","dependency_type":"required"})") + "]");
+    m_mock.json("/v2/search", R"({"hits":[{"project_id":"main","title":"T-main","description":"d","author":"a","downloads":5000000000}],"total_hits":1})");
+
+    ServerInfo s = makeServer("Addons");
+    s.core = Core::Fabric;
+    Addons a(s);
+    QList<CatalogAddon> found;
+    a.search("x", 0, [&](const QList<CatalogAddon> &f, int, const QString &) { found = f; });
+    QTRY_COMPARE(found.size(), 1);
+    QCOMPARE(found[0].downloads, 5000000000LL);
+
+    QStringList names;
+    QString error;
+    bool done = false;
+    auto cb = [&](const QStringList &n, const QString &e) { names = n; error = e; done = true; };
+    a.install("bad", cb);
+    QTRY_VERIFY(done);
+    QVERIFY(!error.isEmpty());
+    QVERIFY(a.installed().isEmpty()); // всё или ничего
+    done = false;
+    a.install("main", cb);
+    QTRY_VERIFY(done);
+    QVERIFY2(error.isEmpty(), qPrintable(error));
+    QCOMPARE(names, QStringList({"T-main", "T-lib"}));
+    QVERIFY(QFile::exists(s.dir + "/mods/main-1.jar") && QFile::exists(s.dir + "/mods/lib-1.jar"));
+    writeFile(s.dir + "/mods/manual.jar", "PK");
+    QCOMPARE(a.installed().size(), 3);
+
+    m_mock.json("/v2/project/main/version", "[" + version("m2", "release", "main-2.jar", sum) + "]");
+    done = false;
+    a.updateAll(cb);
+    QTRY_VERIFY(done);
+    QCOMPARE(names, QStringList{"T-main"});
+    QVERIFY(QFile::exists(s.dir + "/mods/main-2.jar") && !QFile::exists(s.dir + "/mods/main-1.jar"));
+    QVERIFY(QFile::exists(s.dir + "/mods/manual.jar"));
+    for (const InstalledAddon &i : a.installed())
+        if (i.projectId == "main")
+            QVERIFY(a.remove(i));
+    QCOMPARE(a.installed().size(), 2);
+    QVERIFY(!QDir(s.dir + "/.linuxcraft-addons").exists());
+}
+
+void CoreTest::playersFromFiles()
+{
+    const ServerInfo s = makeServer("Players");
+    writeFile(s.dir + "/ops.json", R"([{"name":"Boss","level":4}])");
+    writeFile(s.dir + "/whitelist.json", R"([{"name":"boss"},{"name":"Friend"}])");
+    writeFile(s.dir + "/banned-players.json", R"([{"name":"Griefer"},{"name":"x\nop evil"}])");
+    const auto list = Players::read(s.dir, {"Friend"});
+    QCOMPARE(list.size(), 3);
+    QCOMPARE(list[0], (PlayerInfo{"Friend", true, false, true, false}));
+    QCOMPARE(list[1], (PlayerInfo{"Boss", false, true, true, false}));
+    QCOMPARE(list[2], (PlayerInfo{"Griefer", false, false, false, true}));
+    QVERIFY(Players::validName(".Bedrock_1"));
+    for (const char *bad : {"", "a b", "a\nstop", "@a", "abcdefghijklmnopqr"})
+        QVERIFY(!Players::validName(bad));
 }
 
 void CoreTest::versionLists()

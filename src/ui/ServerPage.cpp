@@ -1,4 +1,6 @@
 #include "ServerPage.h"
+#include "AddonsPage.h"
+#include "PlayersPage.h"
 #include "SettingsPage.h"
 #include "SharePage.h"
 #include "Theme.h"
@@ -70,6 +72,11 @@ ServerPage::ServerPage(const ServerInfo &server, Playit *playit, QWidget *parent
     m_share = new SharePage(server, playit);
     m_tabs->addTab(consoleTab, tr("Консоль"));
     m_tabs->addTab(m_settings, tr("Настройки"));
+    m_tabs->addTab(new PlayersPage(server, m_process), tr("Игроки"));
+    if (!server.addonsDir().isEmpty()) {
+        m_addons = new AddonsPage(server);
+        m_tabs->addTab(m_addons, AddonsPage::tabTitle(server.core));
+    }
     m_tabs->addTab(m_share, tr("Друзья"));
     root->addWidget(m_tabs, 1);
 
@@ -107,6 +114,10 @@ ServerPage::ServerPage(const ServerInfo &server, Playit *playit, QWidget *parent
     connect(m_settings, &SettingsPage::serverChanged, this, [this](const ServerInfo &s) {
         m_server = s;
         m_share->setServer(s);
+    });
+    connect(m_settings, &SettingsPage::versionRequested, this, [this] {
+        if (!m_settings->isDirty() || m_settings->save())
+            emit versionRequested(this);
     });
     connect(m_settings, &SettingsPage::deleteRequested, this, [this] { emit deleteRequested(this); });
     connect(m_share, &SharePage::shareToggled, this, [this](bool on) {
@@ -152,6 +163,8 @@ void ServerPage::onState(ServerProcess::State s)
     Theme::restyle(m_power, "kind", s == S::Stopped ? "primary" : "");
     m_input->setEnabled(s == S::Running);
     m_settings->setRunning(s != S::Stopped);
+    if (m_addons)
+        m_addons->setRunning(s != S::Stopped);
     if (s == S::Starting && m_server.share)
         emit tunnelRequested(this);
     if (s == S::Stopped)
@@ -159,6 +172,14 @@ void ServerPage::onState(ServerProcess::State s)
     m_share->setRuntime(s != S::Stopped, m_owner, m_process->port());
     updateHeader();
     emit stateChanged();
+}
+
+void ServerPage::openAddons()
+{
+    if (!m_addons)
+        return;
+    m_tabs->setCurrentWidget(m_addons);
+    m_addons->showInstalled();
 }
 
 void ServerPage::setTunnelOwner(bool owner)

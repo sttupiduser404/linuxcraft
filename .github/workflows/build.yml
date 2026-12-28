@@ -9,7 +9,7 @@ on:
       tag:
         description: 'Версия релиза (нужен файл docs/releases/ВЕРСИЯ.md)'
         required: true
-        default: v0.1.0-alpha
+        default: v0.2.0-alpha
 permissions:
   contents: read
 env:
@@ -36,7 +36,7 @@ jobs:
           cmake --build build
       - name: Test
         run: ctest --test-dir build --output-on-failure
-      - name: Настоящие сервисы (Mojang, PaperMC, Fabric, Adoptium, playit.gg)
+      - name: Настоящие сервисы
         continue-on-error: true
         run: ./build/test_online
       - name: Package
@@ -47,7 +47,7 @@ jobs:
         run: |
           sudo apt-get install -y ./dist/*.deb
           xvfb-run -a linuxcraft --check | tee check.txt
-          grep 'встроенное окно работает' check.txt
+          grep 'built-in window OK' check.txt
       - uses: actions/upload-artifact@v4
         with: { name: deb, path: dist/*.deb, if-no-files-found: error }
 
@@ -72,7 +72,7 @@ jobs:
         run: |
           rm -rf "$HOME/Qt" build-appimage # проверяем, что всё нужное внутри файла
           APPIMAGE_EXTRACT_AND_RUN=1 xvfb-run -a ./dist/*.AppImage --check | tee check.txt
-          grep 'встроенное окно работает' check.txt
+          grep 'built-in window OK' check.txt
       - uses: actions/upload-artifact@v4
         with: { name: appimage, path: dist/*.AppImage, if-no-files-found: error }
 
